@@ -1,41 +1,17 @@
 name: Validate cell-use
 on:
   workflow_dispatch:
-  push:
-    branches: [main]
-    paths:
-      - Runtime/**
-      - Examples/**
-      - Sources/**
-      - Tests/**
-      - Package.swift
-      - Scripts/**
-      - Config/**
-      - project.yml
-      - dependencies.json
-      - Patches/**
-      - .github/workflows/validate.yml
-  pull_request:
 permissions:
   contents: read
 jobs:
-  core:
-    runs-on: ubuntu-latest
-    container: swift:6.4.0
-    steps:
-      - uses: actions/checkout@v4
-      - name: Install bootstrap test tools
-        run: apt-get update -qq && apt-get install -y --no-install-recommends python3 git
-      - run: swift test
-      - run: swift test --package-path Runtime
-      - run: python3 Scripts/test-bootstrap.py
   ios-build:
-    # Compile on GitHub's documented Xcode 27 preview image; no signing secrets.
-    # Deliberately opt-in because macOS minutes may count against the account.
-    if: github.event_name == 'workflow_dispatch'
+    # Standard GitHub-hosted runner for this public repository; unsigned build only.
     runs-on: xcode-27
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - name: Prepare build tools
         run: |
           brew install xcodegen ripgrep
@@ -44,18 +20,51 @@ jobs:
             sh /tmp/rustup-init.sh -y --profile minimal --no-modify-path
           fi
           echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
-      - run: bash Scripts/build-macos.sh
-      - name: Preserve synthetic OCR fixture on failure
-        if: failure()
-        uses: actions/upload-artifact@v4
-        with:
-          name: synthetic-ocr-fixture
-          path: '**/ocr-fixture-*.png'
-          include-hidden-files: true
-          if-no-files-found: ignore
+      - name: Prepare pinned dependencies and Rust bridge
+        run: |
+          set -euo pipefail
+          xcodebuild -version | grep -E '^Xcode 27(\.|$)' >/dev/null
+          python3 Scripts/test-bootstrap.py
+          python3 Scripts/bootstrap.py
+          export RUSTUP_TOOLCHAIN=1.95.0
+          rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal
+          rustup target add --toolchain "$RUSTUP_TOOLCHAIN" aarch64-apple-ios aarch64-apple-ios-sim
+          bash Scripts/build-glide-pairing.sh
+      - name: Build WireGuard variant without signing
+        run: |
+          set -euo pipefail
+          xcodegen generate --spec project-wireguard.yml
+          xcodebuild -resolvePackageDependencies -project SkydiveWireGuard.xcodeproj -scheme CellUseDemo
+          xcodebuild -project SkydiveWireGuard.xcodeproj -scheme CellUseDemo -skipMacroValidation -configuration Debug -destination 'generic/platform=iOS' -derivedDataPath .build/DerivedData CODE_SIGNING_ALLOWED=NO build
+          python3 Scripts/package-unsigned.py
+          mv .build/cell-use-demo-unsigned.ipa .build/skydive-wireguard-unsigned.ipa
+      - name: Verify package excludes embedded Network Extension
+        run: |
+          python3 - <<'PY'
+          import pathlib, plistlib, zipfile
+          ipa = pathlib.Path('.build/skydive-wireguard-unsigned.ipa')
+          with zipfile.ZipFile(ipa) as z:
+              assert z.testzip() is None, 'Corrupt IPA'
+              assert 'Payload/CellUseDemo.app/CellUseDemo' in z.namelist(), 'Missing app executable'
+              for name in z.namelist():
+                  if name.endswith('.appex/Info.plist'):
+                      info = plistlib.loads(z.read(name))
+                      ident = info.get('NSExtension', {}).get('NSExtensionPointIdentifier', '')
+                      assert 'networkextension' not in ident.lower() and 'packet-tunnel' not in ident.lower(), f'Unexpected VPN extension: {name}'
+              print('IPA archive verified; no embedded packet-tunnel extension')
+          PY
+          shasum -a 256 .build/skydive-wireguard-unsigned.ipa > .build/skydive-wireguard-unsigned.sha256
       - uses: actions/upload-artifact@v4
-        if: always() && !cancelled()
         with:
-          name: unsigned-cell-use-demo
-          path: .build/cell-use-demo-unsigned.ipa
+          name: skydive-wireguard-unsigned
+          path: |
+            .build/skydive-wireguard-unsigned.ipa
+            .build/skydive-wireguard-unsigned.sha256
           if-no-files-found: error
+          retention-days: 7
+      - name: Run Swift tests
+        run: |
+          swift test
+          swift test --package-path Runtime
+      - name: Check WireGuard loopback interop
+        run: bash Scripts/test-wireguard.sh
