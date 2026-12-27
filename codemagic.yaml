@@ -62,6 +62,7 @@ workflows:
         set -euo pipefail
         swift test
         swift test --package-path Runtime
+        bash Scripts/test-diagnostics.sh
     - name: Check WireGuard loopback interop
       script: |
         set -euo pipefail
