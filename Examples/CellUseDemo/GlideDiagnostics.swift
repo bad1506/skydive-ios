@@ -63,6 +63,8 @@ struct GlideReport: Codable, Sendable {
     }
     // Never persist event identifiers, free-form messages or server payloads.
     var serviceCode: String?
+    var offerHTTPStatus: Int?
+    var offerFailureCategory: String?
     var errorReferencesLastReply: Bool?
     var errorAfterReplyMs: Int?
     var errorQueueMs: Int?
@@ -142,6 +144,11 @@ struct GlideReport: Codable, Sendable {
     private var lastReply: (id: String, sent: Double)?
     func sentReply(id: String, at time: Double) {
         lastReply = (id,time)
+    }
+    func offerFailed(status: Int, category: String) {
+        report.offerHTTPStatus = (100...599).contains(status) ? status : nil
+        let known: Set<String> = ["signIn", "accessDenied", "rateLimited", "verificationRequired", "unavailable", "invalidResponse", "rejected"]
+        report.offerFailureCategory = known.contains(category) ? category : "unclassified"
     }
     func serviceError(_ event: [String:Any], arrival: Double) {
         let detail = event["error"] as? [String:Any]

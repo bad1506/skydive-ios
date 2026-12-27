@@ -252,7 +252,7 @@ struct PhoneSetup: View {
             do { try await model.localConnection.connect(displayName:"Skydive") }
             catch {
                 #if EXTERNAL_TUNNEL
-                if !Task.isCancelled { fail("Turn on the Skydive tunnel in WireGuard, then come back. If you haven’t added it yet, use Export to WireGuard first.") }
+                if !Task.isCancelled { fail(error.localizedDescription) }
                 #else
                 if !Task.isCancelled { fail("Allow Skydive to add a VPN configuration. If another VPN is active, pause it first.") }
                 #endif

@@ -18,9 +18,12 @@ struct AccountUsage: Decodable {
         }
         var remaining: String { (1-used_percent/100).formatted(.percent.precision(.fractionLength(0...2))) }
     }
-    let rate_limit: Limits
+    let rate_limit: Limits?
+    let skydive_rate_limit: Limits?
+    var isSkydiveSpecific: Bool { skydive_rate_limit != nil }
     var windows: [Window] {
-        [rate_limit.primary_window,rate_limit.secondary_window].compactMap { $0 }.filter {
+        let limits = skydive_rate_limit ?? rate_limit
+        return [limits?.primary_window,limits?.secondary_window].compactMap { $0 }.filter {
             (0...100).contains($0.used_percent) && $0.limit_window_seconds > 0 && $0.reset_at > 0
         }
     }
@@ -30,7 +33,8 @@ struct AccountUsage: Decodable {
         let points: Double
     }
     func changes(since before: AccountUsage) -> [Change] {
-        windows.compactMap { current in
+        guard isSkydiveSpecific == before.isSkydiveSpecific else { return [] }
+        return windows.compactMap { current in
             guard let start = before.windows.first(where:{
                 $0.limit_window_seconds == current.limit_window_seconds && $0.reset_at == current.reset_at
             }), current.used_percent >= start.used_percent else { return nil }

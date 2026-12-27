@@ -12,7 +12,19 @@ import Security
 /// reflects packets for the same peer also works.
 @MainActor
 final class ExternalTunnelController {
-    enum Failure: Error { case notActive, keychain }
+    enum Failure: LocalizedError {
+        case notActive, keychain, routeMissing, relayUnavailable
+        var errorDescription: String? {
+            switch self {
+            case .notActive: "The VPN route is present but no local echo returned. Re-export the Skydive profile, activate it, and keep Skydive open."
+            case .keychain: "Unlock your iPhone to read the tunnel configuration."
+            case .routeMissing: "Turn on the Skydive tunnel in WireGuard. Export the current profile first if needed."
+            case .relayUnavailable: "The local Skydive relay could not open its socket. Close other loopback VPN apps, reopen Skydive and try again."
+            }
+        }
+    }
+    // Dedicated port avoids colliding with SideStore's 51820 relay.
+    private static let relayPort: UInt16 = 51821
 
     private var keys: WireGuardKeys?
     private var relay: WireGuardRelay?
@@ -29,19 +41,21 @@ final class ExternalTunnelController {
     }
 
     func connect(displayName: String) async throws {
-        try? startRelay()
+        try startRelay()
         // WireGuard retries its handshake about every 5 seconds.
         for _ in 0..<4 {
             try Task.checkCancellation()
             if status == .connected { break }
             try await Task.sleep(for: .milliseconds(500))
         }
-        guard status == .connected, let echo = EchoProbe() else { throw Failure.notActive }
+        guard status == .connected else { throw Failure.routeMissing }
+        guard let echo = EchoProbe() else { throw Failure.notActive }
         for _ in 0..<75 {
             echo.send()
             try await Task.sleep(for: .milliseconds(200))
             if echo.received() { return }
         }
+        if relay?.isListening != true { throw Failure.relayUnavailable }
         throw Failure.notActive
     }
 
@@ -53,7 +67,7 @@ final class ExternalTunnelController {
         try startRelay()
         guard let keys else { throw Failure.keychain }
         let url = FileManager.default.temporaryDirectory.appendingPathComponent("Skydive.conf")
-        try Data(keys.clientConfiguration().utf8).write(to: url, options: [.atomic, .completeFileProtection])
+        try Data(keys.clientConfiguration(port:Self.relayPort).utf8).write(to: url, options: [.atomic, .completeFileProtection])
         return url
     }
 
@@ -61,7 +75,7 @@ final class ExternalTunnelController {
         if relay == nil {
             let keys = try Self.loadKeys()
             self.keys = keys
-            relay = WireGuardRelay(keys: keys)
+            relay = WireGuardRelay(keys: keys, port:Self.relayPort)
         }
         relay?.restart()
     }

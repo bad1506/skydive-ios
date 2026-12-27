@@ -1,4 +1,5 @@
 import Foundation
+import CellUse
 import Security
 
 struct GlideError: LocalizedError {
@@ -185,7 +186,8 @@ struct SessionVault {
         request.setValue("Bearer " + current.access, forHTTPHeaderField:"Authorization")
         request.setValue(current.accountID, forHTTPHeaderField:"ChatGPT-Account-Id")
         request.setValue("application/json", forHTTPHeaderField:"Content-Type")
-        request.setValue("Glide/0.30.0 (iOS) SkydiveEvents/1",forHTTPHeaderField:"User-Agent")
+        let version = Bundle.main.object(forInfoDictionaryKey:"CFBundleShortVersionString") as? String ?? "0.30.1"
+        request.setValue("Glide/\(version) (iOS) SkydiveEvents/1",forHTTPHeaderField:"User-Agent")
         request.setValue("glide",forHTTPHeaderField:"originator")
         // Freefall's macOS command vocabulary maps mouse motion to touch coordinates.
         let computer: [String:Any] = ["platform":"macos","reasoning_effort":"low","command_extensions":["hangup"],
@@ -268,11 +270,17 @@ struct SessionVault {
             (data,response) = try await http.data(for:request)
             try Task.checkCancellation()
         }
-        let status = (response as? HTTPURLResponse)?.statusCode ?? 0
+        let httpResponse = response as? HTTPURLResponse
+        let status = httpResponse?.statusCode ?? 0
         guard status == 200 || status == 201,
-              let json = try JSONSerialization.jsonObject(with:data) as? [String:Any],
-              let transport = json["transport"] as? [String:Any], let answer = transport["sdp"] as? String else {
-            throw GlideError("Skydive declined the session (HTTP \(status)). Check access and usage limits. The unofficial protocol may have changed.")
+              let json = (try? JSONSerialization.jsonObject(with:data)) as? [String:Any],
+              let transport = json["transport"] as? [String:Any], let answer = transport["sdp"] as? String,
+              !answer.isEmpty else {
+            var headers: [String:String] = [:]
+            for name in ["Retry-After", "cf-mitigated", "x-request-id", "openai-request-id"] {
+                headers[name] = httpResponse?.value(forHTTPHeaderField:name)
+            }
+            throw SessionFailure(status:status, headers:headers, body:data)
         }
         return answer
     }

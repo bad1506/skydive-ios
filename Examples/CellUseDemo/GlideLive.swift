@@ -479,7 +479,14 @@ private final class Events: NSObject, RTCDataChannelDelegate {
                 guard await AVAudioApplication.requestRecordPermission() else { throw GlideError("Allow microphone access in Settings.") }
                 try Task.checkCancellation()
                 try await connect(model,account)
-            } catch { if generation == id { stop(error.localizedDescription, failure) } }
+            } catch {
+                if generation == id {
+                    if let rejected = error as? SessionFailure {
+                        diagnostics.offerFailed(status:rejected.status, category:rejected.category.rawValue)
+                    }
+                    stop(error.localizedDescription, failure)
+                }
+            }
         }
     }
 

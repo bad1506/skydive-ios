@@ -488,6 +488,8 @@ private struct RunDetails: View {
                 if account.signedIn {
                     Section("Account usage") {
                         if let usage {
+                            Text(usage.isSkydiveSpecific ? "Skydive usage (not an access guarantee)" : "General account usage — does not confirm Skydive access.")
+                                .font(.caption).foregroundStyle(.secondary)
                             ForEach(usage.windows.indices,id:\.self) { i in
                                 let window = usage.windows[i]
                                 VStack(alignment:.leading,spacing:5) {
@@ -578,6 +580,8 @@ private struct RunDetails: View {
                     }
                     Section("Session") {
                         LabeledContent("End reason",value:run.end?.rawValue ?? "Incomplete report")
+                        if let status = run.offerHTTPStatus { LabeledContent("Session request HTTP",value:String(status)) }
+                        if let category = run.offerFailureCategory { LabeledContent("Session request result",value:category) }
                         if let code = run.serviceCode {
                             LabeledContent("Service error",value:code)
                             if let matched = run.errorReferencesLastReply {
