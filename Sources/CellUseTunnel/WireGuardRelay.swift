@@ -49,6 +49,8 @@ public final class WireGuardRelay: @unchecked Sendable {
                                        configuration: configuration)
     }
 
+    public var isListening: Bool { queue.sync { source != nil } }
+
     /// Opens or reopens the socket, which iOS can invalidate while the app is suspended.
     /// Established WireGuard sessions are kept.
     public func restart() {
