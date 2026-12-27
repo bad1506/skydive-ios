@@ -4,6 +4,11 @@ import XCTest
 final class WireGuardRelayTests: XCTestCase {
     private func hex(_ bytes: [UInt8]) -> String { bytes.map { String(format: "%02x", $0) }.joined() }
 
+    func testAlternatePortProfile() {
+        let text = WireGuardKeys().clientConfiguration(port: 51821)
+        XCTAssertTrue(text.contains("AllowedIPs = 10.7.0.1/32\nEndpoint = 127.0.0.1:51821"))
+    }
+
     func testBlake2sVectors() {
         XCTAssertEqual(hex(Blake2s.hash(Array("abc".utf8))),
                        "508c5e8c327c14e2e1a72ba34eeb452f37458b209ed63a294d999b4c86675982")
