@@ -24,6 +24,7 @@ struct GlideHome: View {
     private var canStart: Bool { returning || model.phoneReady }
     @State private var login: Task<Void,Never>?
     @State private var settings = false
+    @State private var independentControl = false
     @State private var setup = false
     @State private var authorize = false
     @State private var page: ApprovalPage?
@@ -83,7 +84,7 @@ struct GlideHome: View {
     private func handleShortcut() {
         guard phase == .active, SkydiveLaunch.shared.consume() else { return }
         guard !live.active, reconnect == nil, !account.busy, !setup, !authorize,
-              !share, !inbox.presented, page == nil else { return }
+              !share, !inbox.presented, !independentControl, page == nil else { return }
         if settings {
             settings = false
             problem = "Settings closed. Tap Start session when you’re ready."
@@ -241,6 +242,11 @@ struct GlideHome: View {
                     Button("Sign in with a code instead") { usingCode = true; authorize = true }
                         .font(.subheadline).padding(.top,16)
                 }
+                if !live.active && !account.busy && reconnect == nil {
+                    Button { independentControl = true } label: {
+                        Label("Independent control", systemImage:"iphone.and.arrow.forward")
+                    }.font(.subheadline.weight(.semibold)).padding(.top,12)
+                }
                 if live.streaming {
                     Label("Sharing screen and microphone with OpenAI",systemImage:"dot.radiowaves.left.and.right")
                         .font(.footnote).foregroundStyle(ink.opacity(0.75)).padding(.top,18)
@@ -278,6 +284,9 @@ struct GlideHome: View {
                         Button("Stop session",role:.destructive) { live.stop() }.padding()
                     }
             }.presentationDetents([.medium,.large])
+        }
+        .sheet(isPresented:$independentControl) {
+            IndependentControlPanel(model:model)
         }
         .sheet(isPresented:$settings) {
             SkydiveSettings(model:model,account:account,diagnostics:live.diagnostics)
